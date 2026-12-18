@@ -1,8 +1,8 @@
 # Tutorial
 
 This tutorial runs a complete one-year, hourly simulation of a single borehole, from geometry to
-inlet/outlet temperatures, then shows the borefield and non-stationary variants. Every function used
-here is documented in the [API reference](@ref).
+inlet/outlet temperatures, then shows the borefield and non-stationary variants and the outlet
+g-function. Every function used here is documented in the [API reference](@ref).
 
 ## 1. Geometry, ground and a time vector
 
@@ -42,7 +42,7 @@ Q     = ground_load_profile(t ./ 3600)      # [W]
 ## 4. Mean fluid temperature
 
 [`fluid_temperature`](@ref) ties it together. Pass the per-length load `Q ./ H`, the model, the
-geometry and the resistance — the g-function is computed and PCHIP-compressed automatically:
+geometry and the resistance — the g-function is computed and PCHIP-interpolated automatically:
 
 ```julia
 Tf = fluid_temperature(t, Q ./ H, model, rb, T0, Rb)
@@ -66,23 +66,32 @@ Tin  = inlet_temperature(Tf, Q, V, Cf)
 
 To simulate a field instead of a single borehole, build a coordinate matrix with `borefield`
 (re-exported from `GroundResponse.jl`) and pass it to the matching `fluid_temperature` overload —
-spatial superposition is applied inside `ground_response`:
+spatial superposition (BC-II) is applied inside [`gfunction`](@ref):
 
 ```julia
 xy = borefield(:rectangle, 3, 4, 6.0)     # 3×4 grid, 6 m spacing
 Tf = fluid_temperature(t, Q ./ (H * size(xy, 1)), model, rb, xy, T0, Rb)
 ```
 
-## 7. Controlling g-function compression
+Another boundary condition gives a g-function to pass to the first overload:
 
-The `interp` keyword controls PCHIP compression. The default (`true`) is accurate for most cases;
+```julia
+g  = gfunction(t, rb, xy, model; bc = :III, nseg = 8)
+Tf = fluid_temperature(t, Q ./ (H * size(xy, 1)), g, T0, Rb)
+```
+
+See [Spatial superposition](@ref).
+
+## 7. Controlling g-function interpolation
+
+The `interp` keyword controls PCHIP interpolation. The default (`true`) is accurate for most cases;
 set `interp=false` to evaluate the g-function exactly at every step (slower, for reference):
 
 ```julia
 Tf_exact = fluid_temperature(t, Q ./ H, model, rb, T0, Rb; interp=false)
 ```
 
-See [g-function compression](@ref).
+See [g-function interpolation](@ref).
 
 ## 8. Time-varying operating conditions
 
@@ -101,6 +110,33 @@ state_vec     = state_vector(ind, state, length(t))
 
 See [Temporal superposition](@ref).
 
+## 9. Outlet g-function
+
+[`outlet_gfunction`](@ref) joins a short-term model to the long-term ground model, from
+minutes to decades, for a unit temperature step at the borehole outlet. The default short-term
+model is the [`DeepANN`](@ref) of `GroundHeatExchangerANN.jl`:
+
+```julia
+Cg, Cp = 2.0e6, 1.9e6                     # grout and pipe heat capacities [J/m³·K]
+tl     = exp10.(range(log10(60.0), log10(3600 * 24 * 365 * 25); length = 200))
+g_out  = outlet_gfunction(tl, ks, Cs, kg, Cg, kp, Cp, Cf, ri, ro, rb, H, V, s, Rb, model;
+                                  xy, bc = :II)
+```
+
+With `using GroundHeatExchangerTRCM`, the package extension adds a method with the TRCM as
+the short-term model (`long = :fls`, the default, joins it to the finite line source at
+`tc = 7` days; `long = :trcm` keeps the TRCM at all times):
+
+```julia
+using GroundHeatExchangerTRCM
+
+ex    = SingleUTube(; rb, ro, ri, s, kg, Cg, kp, Cp)
+fluid = FluidProperties(kf, cf, ρf, μf)
+g_out = outlet_gfunction(tl, ex, ks, Cs, H, D, V, fluid; xy, bc = :IV)
+```
+
+See [Fluid temperature](@ref).
+
 ## Validation scripts
 
 The `script/` directory contains runnable scripts. Run them from the package root (the temperature
@@ -116,6 +152,7 @@ julia --project=script/ "script/script_temperature simulation.jl"
 | `script_temperature simulation.jl` | Full pipeline: FLS g → ``R_b^*`` → ``T_f`` / ``T_{in}`` / ``T_{out}``, 1-year hourly. |
 | `script_temporal_superposition_stationary.jl` | FFT convolution with an FLS g-function over a 6-day load. |
 | `script_temporal_superposition_nonstationary.jl` | Non-stationary convolution across three operating states. |
-| `script_outlet_transfer_function.jl` | Short- + long-term outlet transfer function: Pasquier et al. (2018) Figs. 2a/3, plus a `PublishedANN` vs `DeepANN` borefield comparison. |
-| `script_ann_validation.jl` | `PublishedANN` and `DeepANN` plotted against their MATLAB references at native nodes, with the interpolated `short_term_response` overlaid. |
-| `script_validation_Lamarche2023.jl` | `@test`-based validation of g-functions, resistances and fluid properties against Lamarche's textbook examples. |
+| `script_outlet_gfunction.jl` | Short- + long-term outlet g-function: Pasquier et al. (2018) Figs. 2a/3, plus a `PublishedANN` vs `DeepANN` borefield comparison. |
+| `script_gfunction.jl` | `gfunction` across the ground models (single borehole) and borefield sizes (FLS, BC-II), with benchmarks. |
+| `script_spatial_superposition.jl` | BC-I, BC-II and BC-III on a 3×3 field, BC-III convergence with `nseg`, field size scaling, `bc_II` / `bc_III` against the legacy solvers, and the time sampling. |
+| `script_borefield_layouts.jl` | The borefield layouts of `borefield`, and the orientation of a field relative to the groundwater flow. |

@@ -1,29 +1,29 @@
-# g-function compression
+# g-function interpolation
 
 Evaluating the analytical g-function (an integral or series, possibly with spatial superposition
 over a field) at *every* time step is the dominant cost of a long hourly simulation. Because the
 g-function is **smooth and slowly varying on a logarithmic time axis**, it can be evaluated at a
 small subset of nodes and reconstructed almost exactly by interpolation. This page documents where
-that compression happens and the interpolation helpers `GroundHeatExchanger.jl` exposes for reuse.
+that interpolation happens and the interpolation helpers `GroundHeatExchanger.jl` exposes for reuse.
 
-## Where compression happens
+## Where interpolation happens
 
-Compression lives in `GroundResponse.ground_response` (re-exported by `GroundHeatExchanger.jl`,
-so `using GroundHeatExchanger` brings it into scope). It is toggled by the `interp` keyword: with
-`interp=true` the g-function is evaluated on an internal constant-step sub-sampling grid and
-PCHIP-interpolated to `t`; with `interp=false` it is evaluated exactly at every `t`.
+Interpolation is performed in the function [`gfunction`](@ref) and the spatial superposition functions
+([`bc_I`](@ref) to [`bc_IV`](@ref)). It is toggled by the `interp` keyword: with `interp=true` the
+g-function is evaluated on an internal constant-step sub-sampling grid and PCHIP-interpolated to
+`t`; with `interp=false` it is evaluated exactly at every `t`.
 
 ```julia
-g = ground_response(t, rb, xy, model)                # interp=true (default): compressed
-g = ground_response(t, rb, xy, model; interp=false)  # exact — no compression
+g = gfunction(t, rb, xy, model)                # interp=true (default): sub-sampled
+g = gfunction(t, rb, xy, model; interp=false)  # exact — no interpolation
 ```
 
-For the temporal solvers on a non-uniform `t`, `interp=true` is a *correctness* requirement (their
-convolution assumes a constant step) as well as a performance win; `interp=false` is valid only for
-a uniformly spaced `t`. See the
-[GroundResponse.jl docs](https://GHE-jl.github.io/GroundResponse.jl) for the full details. The same
-`interp` keyword flows through the [`fluid_temperature`](@ref) overloads that take a ground model,
-so compression is applied transparently in a full simulation.
+For the BC-II to BC-IV solvers on a non-uniform `t`, `interp=true` is a *correctness* requirement
+(their load history assumes a constant step) as well as a performance win; `interp=false` is valid
+only for `t = Δt, 2Δt, …, nΔt`. The sub-sampling blocks are described in
+[Spatial superposition](@ref). The same `interp` keyword flows through the
+[`fluid_temperature`](@ref) overloads that take a ground model, so interpolation is applied
+transparently in a full simulation.
 
 ## Why PCHIP
 

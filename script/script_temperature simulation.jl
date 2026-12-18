@@ -13,7 +13,7 @@ t  = collect(3600.0:3600:3600*24*365)   # 1 year, hourly [s]
 th = t ./ 3600                        # hours (for plotting)
 
 # Step 1: Ground response (GroundResponse.jl)
-g = ground_response(t, rb, [0.0 0.0], FLSModel(H, D, ks, Cs))   # FLS g-function, [°C·m/W]
+g = gfunction(t, rb, [0.0 0.0], FLSModel(H, D, ks, Cs))   # FLS g-function, [°C·m/W]
 g_fls = fls(t, rb, H, D, ks, Cs)                        # FLS g-function, full time vector
 
 # Step 2: Borehole thermal resistance (BoreholeResistance.jl)
@@ -36,7 +36,7 @@ fig = Figure()
 ax_g = Axis(fig[1, 1],
     xlabel = "Time (h)", ylabel = "g-function (°C·m/W)",
     title  = "Step 1 — FLS g-function")
-lines!(ax_g, th, g, linewidth = 2, label = "PCHIP-compressed")
+lines!(ax_g, th, g, linewidth = 2, label = "PCHIP-interpolated")
 lines!(ax_g, th, g_fls, linewidth = 2, linestyle = :dash, color = :black, label = "Full FLS")
 axislegend(ax_g, position = :rb)
 

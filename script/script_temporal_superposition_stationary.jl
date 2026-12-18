@@ -14,7 +14,7 @@ th = t ./ 3600            # hours (for plotting)
 
 # g-function (FLS)
 g = fls(t, rb, H, D, ks, Cs)
-g2 = ground_response(t, rb, [0 0], FLSModel(H, D, ks, Cs); interp = false)
+g2 = gfunction(t, rb, [0 0], FLSModel(H, D, ks, Cs); interp = false)
 @assert g ≈ g2  "FLS model matches GroundResponse.jl"
 
 # Heat load with random noise

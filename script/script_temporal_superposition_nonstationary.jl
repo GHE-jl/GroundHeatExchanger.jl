@@ -3,8 +3,8 @@
 #
 # What makes this "non-stationary"?
 #   The flow rate V changes during operation. The effective borehole resistance Rbₑ depends on V,
-#   so the system's transfer function is no longer a single fixed curve — it switches between
-#   states. We capture this with one combined transfer function per flow state, for an impulse of
+#   so the system's g-function is no longer a single fixed curve — it switches between
+#   states. We capture this with one combined g-function per flow state, for an impulse of
 #   1 W/m:
 #       h_s(t) = Rbₑ(V_s) + g(t)
 #   and the mean fluid temperature follows from a single non-stationary convolution:
@@ -31,7 +31,7 @@ Q = fill(12e3, length(t))   # 12 kW, constant [W]
 q = Q ./ H                  # heat load per unit length [W/m]
 
 # Ground response: one g-function for all states (soil and geometry are fixed)
-g = ground_response(collect(t), rb, [0.0 0.0], FLSModel(H, D, ks, Cs))   # FLS g-function [°C·m/W]
+g = gfunction(collect(t), rb, [0.0 0.0], FLSModel(H, D, ks, Cs))   # FLS g-function [°C·m/W]
 
 # Three flow-rate states, one per 2-day block (mirrors the stationary script's 3 blocks).
 # Block 1 is the nominal flow, so the non-stationary and stationary curves start identical and
@@ -51,7 +51,7 @@ Rbₑ = [resistance_ULoop_effective(Vi, H, s, rb, ro, ri, ks, kg, kp, kf, Cf/ρf
        for Vi in V_states]
 println("Rbₑ states [m·K/W]:       ", round.(Rbₑ, digits=4))
 
-# Combined transfer function per state: h_s(t) = Rbₑ(V_s) + g(t)
+# Combined g-function per state: h_s(t) = Rbₑ(V_s) + g(t)
 h = hcat([Rbₑ[i] .+ g for i in 1:n_states]...)
 
 # Non-stationary mean fluid temperature: Tf(t) = T0 + (f * h)(t)
@@ -74,7 +74,7 @@ lines!(ax1, th, V_t .* 6e4, linewidth = 2)
 
 ax2 = Axis(fig[1, 2],
     xlabel = "Time (h)", ylabel = "h-function (°C·m/W)",
-    title  = "Transfer function per flow state")
+    title  = "g-function per flow state")
 for i in 1:n_states
     lines!(ax2, th, h[:, i], linewidth = 2,
            label = "V = $(round(V_states[i] * 6e4, digits=1)) L/min")

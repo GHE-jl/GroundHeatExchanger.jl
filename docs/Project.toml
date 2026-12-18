@@ -2,7 +2,12 @@
 BoreholeResistance = "e68eaff3-538a-4178-bf62-7dbf06caf399"
 Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
 GroundHeatExchanger = "bd8f68b8-2a15-4d14-8bb6-4cefce65f0ac"
+GroundHeatExchangerANN = "e2b85c94-70c1-4f9c-a6da-5cd1c104b4b2"
+GroundHeatExchangerTRCM = "350637da-6de5-484a-83f1-fb8896cd88f0"
 GroundResponse = "4e068bfd-c84d-4e7d-af33-179ff9550968"
+
+[sources]
+GroundHeatExchanger = {path = ".."}
 
 [compat]
 Documenter = "1"

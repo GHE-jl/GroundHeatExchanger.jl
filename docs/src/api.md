@@ -1,14 +1,26 @@
 # API reference
 
 This page indexes every symbol **defined in** `GroundHeatExchanger.jl`. Symbols re-exported from
-`BoreholeResistance.jl` and `GroundResponse.jl` are documented in their own sites (see
-[Re-exported APIs](@ref)).
+`BoreholeResistance.jl`, `GroundResponse.jl` and `GroundHeatExchangerANN.jl` are documented in their
+own sites (see [Re-exported APIs](@ref)).
 
 ```@index
 Modules = [GroundHeatExchanger]
 ```
 
 ## By topic
+
+### Spatial superposition functions
+
+- [`gfunction`](@ref) — g-function of one borehole or of a borefield, by boundary condition
+  (`bc = :I`, `:II` or `:III`, `nseg`, `interp`)
+- [`bc_I`](@ref) — uniform flux (no solve)
+- [`bc_II`](@ref) — uniform flux per borehole, equal mean wall temperature
+- [`bc_III`](@ref) — uniform wall temperature, `nseg` segments per borehole
+- [`bc_IV`](@ref) — parallel single U-tubes fed at the same inlet fluid temperature, `nseg`
+  segments per borehole
+- `successive_flux_legacy`, `bloc_matrix_legacy`, `segment_response_legacy`,
+  `segment_response_marching_legacy` — unexported legacy solvers of BC-II and BC-III
 
 ### Temporal superposition functions
 
@@ -22,22 +34,12 @@ Modules = [GroundHeatExchanger]
 
 - [`fluid_temperature`](@ref) — mean fluid temperature
 - [`outlet_temperature`](@ref), [`inlet_temperature`](@ref) — ends of the loop
-- [`outlet_transfer_function`](@ref) — complete short-/long-term outlet (EWT) transfer function
+- [`outlet_gfunction`](@ref) — complete short-/long-term outlet (EWT) g-function,
+  with a short-term ANN, or with the TRCM after `using GroundHeatExchangerTRCM`
+  (package extension `GroundHeatExchangerTRCMExt`)
 
-### Short-term ANN model
+### Interpolation
 
-- [`short_term_response`](@ref) — ANN-based short-term outlet transfer function
-- [`short_term_nodes`](@ref) — raw ANN transfer function on its native time nodes (the building
-  block behind `short_term_response` and `outlet_transfer_function`)
-- [`AbstractANN`](@ref) — model tag selecting which trained network to evaluate
-  - [`DeepANN`](@ref) — Pasquier & Marcotte (2020); wider validity ranges, 95 nodes, 21-day
-    horizon; **the default** for `outlet_transfer_function`
-  - [`PublishedANN`](@ref) — Pasquier, Zarrella & Labib (2018); 85 nodes, 7-day horizon
-
-### Ground response and compression
-
-- `ground_response` — g-function interface, re-exported from
-  [GroundResponse.jl](https://GHE-jl.github.io/GroundResponse.jl); compression via its `interp` keyword
 - [`pchip_interpolation`](@ref) — shape-preserving reconstruction
 
 ### Utility functions
@@ -47,11 +49,24 @@ Modules = [GroundHeatExchanger]
 
 !!! tip "Where the docstrings live"
     Full signatures and argument lists are rendered inline on the theory pages:
-    [Temporal superposition](@ref), [Fluid temperature](@ref), [g-function compression](@ref)
-    and [Utilities](@ref).
+    [Spatial superposition](@ref), [Temporal superposition](@ref), [Fluid temperature](@ref),
+    [g-function interpolation](@ref) and [Utilities](@ref).
 
-!!! note "Re-exported symbols are not indexed here"
-    The index above lists only symbols defined in this package. The water-property, resistance,
-    ground-model and borefield functions reached through `using GroundHeatExchanger` are documented
-    in the [BoreholeResistance.jl](https://GHE-jl.github.io/BoreholeResistance.jl) and
-    [GroundResponse.jl](https://GHE-jl.github.io/GroundResponse.jl) sites.
+## Re-exported symbols cited here
+
+The docstrings of the re-exported symbols cited on these pages are repeated below. The short-term
+ANNs (`ann`, `ann_nodes`, their validity ranges and training) are documented in the
+[GroundHeatExchangerANN.jl](https://GHE-jl.github.io/GroundHeatExchangerANN.jl) site, and the
+ground models and borefield layouts in the
+[GroundResponse.jl](https://GHE-jl.github.io/GroundResponse.jl) site.
+
+```@docs
+AbstractGroundModel
+FLSModel
+MILSModel
+MFLSModel
+gmatrix
+borefield
+PublishedANN
+DeepANN
+```

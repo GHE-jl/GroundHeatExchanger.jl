@@ -22,7 +22,7 @@ The function comes in several overloads of increasing convenience:
 # With a pre-computed g-function vector
 fluid_temperature(t, q, g, T0, Rb)          # q in W/m
 
-# With a ground model — g computed and PCHIP-compressed automatically
+# With a ground model: g computed and PCHIP-interpolated automatically
 fluid_temperature(t, q, m, rb, T0, Rb;        interp=true)   # single borehole
 fluid_temperature(t, q, m, rb, xy, T0, Rb;    interp=true)   # borefield (xy: nb×2)
 ```
@@ -32,9 +32,9 @@ load `Q` [W], divide it yourself by the **entire** borehole length `L = H · (nu
 before calling: `q = Q / L`. Overloads taking `Q` and `H` directly were removed because dividing
 `Q` by a single borehole depth `H` instead of the full field length is an easy mistake to make.
 
-The model overloads call `ground_response` (re-exported from `GroundResponse.jl`) for you, so the
+The model overloads call [`gfunction`](@ref) for you (BC-II for a borefield), so the
 g-function is evaluated on a logarithmic node subset and reconstructed by PCHIP interpolation — pass
-`interp=false` to disable that and evaluate exactly. See [g-function compression](@ref).
+`interp=false` to disable that and evaluate exactly. See [g-function interpolation](@ref).
 
 ## Outlet and inlet temperatures
 
@@ -62,32 +62,79 @@ Tin  = inlet_temperature(Tf, Q, V, Cf)
     *not* the mass-specific ``c_f`` [J/kg·K] used by `resistance_ULoop_effective`. Compute it as
     `Cf = cf * ρf`, with `cf, ρf` from `fluid_property(T, :water)`.
 
-## Short-term outlet transfer function
+## Outlet g-function
 
 The models above describe the long-term (Eskilson-type) response. For the first hours to days the
 borehole geometry, thermal capacity and vertical fluid advection dominate, and a dedicated
-short-term transfer function is required. [`outlet_transfer_function`](@ref) builds the complete
-dimensionless transfer function of the borehole **outlet** temperature (``T_{out}``, i.e. the
-source-side entering water temperature) from minutes to decades by joining a trained short-term
-ANN — [`short_term_response`](@ref) / [`short_term_nodes`](@ref), either the wider-range
-[`DeepANN`](@ref) (Pasquier & Marcotte, 2020; the **default**, 21-day horizon) or the original
-[`PublishedANN`](@ref) (Pasquier, Zarrella & Labib, 2018; 7-day horizon) — to any long-term
-`AbstractGroundModel`. The long-term borehole-wall response ``\tilde g`` [°C·m/W] is converted to an
-outlet transfer function through the effective borehole resistance ``R_b^*`` and shifted to meet
-the short-term curve at the model's contact time (7 or 21 days):
+short-term g-function is required. [`outlet_gfunction`](@ref) builds the complete
+dimensionless g-function of the borehole **outlet** temperature (``T_{out}``, i.e. the
+source-side entering water temperature) from minutes to decades by joining a short-term model to a
+long-term ground model. Its impulse is 1 °C (add 1 for the inlet g-function), as opposed
+to the 1 W/m of the g-functions. Two short-term models are available.
+
+### Short-term ANN
+
+The default method joins a trained short-term ANN of
+[GroundHeatExchangerANN.jl](https://GHE-jl.github.io/GroundHeatExchangerANN.jl) (`ann_nodes`,
+re-exported), either the wider-range [`DeepANN`](@ref) (Pasquier & Marcotte, 2020; the **default**,
+21-day horizon) or the original [`PublishedANN`](@ref) (Pasquier, Zarrella & Labib, 2018; 7-day
+horizon), to any long-term `AbstractGroundModel`. The long-term borehole-wall response ``\tilde g``
+[°C·m/W] is converted to an outlet g-function through the effective borehole resistance
+``R_b^*`` and shifted to meet the short-term curve at the model's contact time (7 or 21 days):
 
 ```math
 \bar g = \left(\tilde g + R_b^*\right)\frac{\dot V\,C_f}{H},
 ```
 
-where ``\tilde g`` is, for a borefield, the field-average response normalised by `GroundResponse.jl`
-to 1 W/m on every borehole, the per-borehole basis the ANN uses.
+where ``\tilde g`` is, for a borefield, the field-average response of [`gfunction`](@ref)
+under the boundary condition `bc` (`:I`, `:II` or `:III`, with `nseg` segments for BC-III),
+normalised to 1 W/m on every borehole, the per-borehole basis the ANN uses.
 
 ```julia
 Rbₑ   = resistance_ULoop_effective(V, H, s, rb, ro, ri, ks, kg, kp, kf, cf, ρf, μf)
 m     = FLSModel(H, D_buried, ks, Cs)
-g_out = outlet_transfer_function(t, ks, Cs, kg, Cg, kp, Cp, Cf, ri, ro, rb, H, V̇, s, Rbₑ, m)
+g_out = outlet_gfunction(t, ks, Cs, kg, Cg, kp, Cp, Cf, ri, ro, rb, H, V̇, s, Rbₑ, m)
 ```
+
+### Short-term TRCM
+
+A second method takes the thermal resistance and capacity model (TRCM) of
+[GroundHeatExchangerTRCM.jl](https://github.com/GHE-jl/GroundHeatExchangerTRCM.jl)
+as the short-term model: fluid transit, borehole capacities and thermal short-circuit, for any
+exchanger of the TRCM (single and double U-tubes, coaxial, standing column well). It is a **package
+extension**, loaded with `using GroundHeatExchangerTRCM`, so that `GroundHeatExchanger.jl`
+does not load the ODE solvers of the TRCM:
+
+```julia
+using GroundHeatExchanger, GroundHeatExchangerTRCM
+
+g_out = outlet_gfunction(t, ex, ks, Cs, H, D, V̇, fluid; tc = 7 * 86400.0,
+    xy = [0.0 0.0], bc = :II, nseg = 8, long = :fls)
+```
+
+where `ex` is an exchanger of the TRCM (e.g. `SingleUTube`) and `fluid` its `FluidProperties`. The
+keyword `long` selects the long-term model:
+
+- `long = :fls` (default): the TRCM up to the contact time `tc` (7 days by default, the horizon of
+  the published ANN), then the increase of the long-term ground model `m` (`FLSModel(H, D, ks, Cs)`
+  by default) on the outlet basis,
+
+  ```math
+  \bar g(t) = \begin{cases} g_{TRCM}(t) & t \le t_c \\
+  g_{TRCM}(t_c) + \dfrac{\dot V\,C_f}{H}\bigl(\tilde g(t) - \tilde g(t_c)\bigr) & t > t_c, \end{cases}
+  ```
+
+  where ``\tilde g`` is the response of [`gfunction`](@ref) under `bc = :I`, `:II` or `:III`,
+  or of [`bc_IV`](@ref) for `bc = :IV` (single U-tube, with the ``R_b`` and ``R_a`` of the TRCM).
+  Once the borehole capacities are saturated, the outlet temperature follows the wall temperature
+  shifted by the effective borehole resistance, which cancels out of the junction. The contact time
+  must precede the thermal interactions between the boreholes.
+- `long = :trcm`: the TRCM with vertical conduction in the ground at all times, for one borehole.
+  For a borefield of single U-tubes, the single-borehole and borehole-to-borehole responses of the
+  TRCM are combined on the outlet by the BC-II solver, as in Rose et al. (2026): the inlet
+  temperature takes the role of the common wall temperature and the temperature drop of each
+  borehole the role of its heat rate, so the result is a BC-IV response. It is slower, but it keeps
+  the progressive build-up of the flux along each borehole that the finite line source neglects.
 
 ## Functions on this page
 
@@ -95,10 +142,5 @@ g_out = outlet_transfer_function(t, ks, Cs, kg, Cg, kp, Cp, Cf, ri, ro, rb, H, V
 fluid_temperature
 outlet_temperature
 inlet_temperature
-outlet_transfer_function
-AbstractANN
-DeepANN
-PublishedANN
-short_term_response
-short_term_nodes
+outlet_gfunction
 ```

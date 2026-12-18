@@ -10,7 +10,7 @@ thermal load function, which is computed from the load vector `q` using the `imp
 For a pre-computed incremental load function, use [`convolutionf`](@ref) instead.
 # Arguments
     - `q`: Load functions (nₜ x 1) [W/m, W, °C]
-    - `g`: Transfer function (or g-function) (nₜ x 1) [°Cm/W, °C/W, -]
+    - `g`: g-function (nₜ x 1) [°Cm/W, °C/W, -]
 # Output
     - Convolved signal. Typically temperature response (nₜ x 1) [°C].
 # Reference
@@ -37,7 +37,7 @@ incremental load is convolved with several g-functions, since the impulse step i
 once. The FFT-based convolution and zero-padding are identical to [`convolution`](@ref).
 # Arguments
     - `f`: Incremental thermal load function (nₜ x 1) [W/m, W, °C] (from `impulse_func`)
-    - `g`: Transfer function (or g-function) (nₜ x 1) [°Cm/W, °C/W, -]
+    - `g`: g-function (nₜ x 1) [°Cm/W, °C/W, -]
 # Output
     - Convolved signal. Typically temperature response (nₜ x 1) [°C].
 """
@@ -79,7 +79,7 @@ overloads.
 # Arguments
     - `dT`: Pre-allocated output vector (nₜ x 1) [°C], overwritten in place
     - `f`: Incremental thermal load function (nₜ x nₛ) [W/m, W, °C] (from `impulse_func_ns`)
-    - `g`: Matrix of transfer functions (nₜ x nₛ) [°Cm/W, °C/W, -], one column per state
+    - `g`: Matrix of g-functions (nₜ x nₛ) [°Cm/W, °C/W, -], one column per state
 # Output
     - `dT`: Convolved signal. Typically temperature response (nₜ x 1) [°C].
 # Reference
@@ -126,7 +126,7 @@ to a state vector via [`state_vector`](@ref)).
 # Arguments
     - `f`: Incremental thermal load function (nₜ x nₛ) [W/m, W, °C] (from `impulse_func_ns`)
     - `q`: Load functions (nₜ x 1) [W/m, W, °C]
-    - `g`: Matrix of transfer functions (nₜ x nₛ) [°Cm/W, °C/W, -], one column per state
+    - `g`: Matrix of g-functions (nₜ x nₛ) [°Cm/W, °C/W, -], one column per state
     - `state_vec`: State index for each time step (nₜ x 1) [-], with values from 1 to nₛ
     - `ind`: Indices of state change on the vectors [-]
     - `state`: State index for each segment delimited by the indices [-]

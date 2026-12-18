@@ -1,23 +1,30 @@
 # GroundHeatExchanger.jl
 
+These docs follow the latest release on main.
+
 *Full thermal simulation of ground heat exchangers, in pure Julia.*
 
-`GroundHeatExchanger.jl` is the **integration layer** of a three-package geothermal stack. It takes
-the borehole thermal resistance from
-[`BoreholeResistance.jl`](https://github.com/GHE-jl/BoreholeResistance.jl) and the ground
-*g*-function from
-[`GroundResponse.jl`](https://github.com/GHE-jl/GroundResponse.jl), and assembles them into a
-time-domain simulation of the **mean fluid, inlet and outlet temperatures** of a ground heat
-exchanger under a time-varying load.
+`GroundHeatExchanger.jl` is the **assembly package** of the GHE.jl ecosystem. It takes the borehole
+thermal resistance from
+[`BoreholeResistance.jl`](https://github.com/GHE-jl/BoreholeResistance.jl), the borehole responses
+of the ground models from
+[`GroundResponse.jl`](https://github.com/GHE-jl/GroundResponse.jl) and the short-term ANNs from
+[`GroundHeatExchangerANN.jl`](https://github.com/GHE-jl/GroundHeatExchangerANN.jl), and assembles
+them into a time-domain simulation of the **mean fluid, inlet and outlet temperatures** of a ground
+heat exchanger under a time-varying load. The thermal resistance and capacity model of
+[`GroundHeatExchangerTRCM.jl`](https://github.com/GHE-jl/GroundHeatExchangerTRCM.jl)
+is an optional short-term model, through a package extension.
 
 ```
- BoreholeResistance.jl                 GroundResponse.jl
-   fluid_property                         ILSModel, FLSModel, …
-   resistance_ULoop_effective        ground_response, bc_II
-              ↘                                  ↙
-                   GroundHeatExchanger.jl
-   temporal superposition (FFT) · fluid_temperature · outlet/inlet_temperature
-   pchip_interpolation · ground_load_profile
+ BoreholeResistance.jl        GroundResponse.jl         GroundHeatExchangerANN.jl
+   fluid_property               ILSModel, FLSModel, …     PublishedANN, DeepANN
+   resistance_ULoop_effective   gmatrix, borefield        ann, ann_nodes
+              ↘                         ↓                         ↙
+                           GroundHeatExchanger.jl
+   spatial superposition (gfunction, bc_I … bc_IV) · temporal superposition (FFT)
+   fluid_temperature · outlet/inlet_temperature · outlet_gfunction
+                                        ↑
+           GroundHeatExchangerTRCM.jl (optional, package extension)
 ```
 
 A single `using GroundHeatExchanger` re-exports the whole ecosystem, so the entire pipeline — fluid
@@ -26,30 +33,32 @@ import.
 
 ## What this package adds
 
-On top of the two upstream packages, `GroundHeatExchanger.jl` provides:
+On top of the upstream packages, `GroundHeatExchanger.jl` provides:
 
+- **Spatial superposition** — [`gfunction`](@ref), the g-function of one borehole or of a
+  borefield, under the boundary conditions BC-I to BC-III ([`bc_I`](@ref), [`bc_II`](@ref),
+  [`bc_III`](@ref)), and [`bc_IV`](@ref), parallel single U-tubes fed at the same inlet fluid
+  temperature.
 - **Temporal superposition** — [`convolution`](@ref) and friends, an FFT-based ``O(n\log n)``
   convolution of the load history with the g-function, including a **non-stationary** variant
   ([`convolution_ns`](@ref)) for time-varying operating conditions.
 - **Fluid temperatures** — [`fluid_temperature`](@ref), [`outlet_temperature`](@ref) and
   [`inlet_temperature`](@ref) from the load, resistance and g-function.
-- **Short-term outlet ANN** — [`short_term_response`](@ref) / [`short_term_nodes`](@ref), artificial
-  neural networks that emulate a combined borehole + ground short-term response, joined to any
-  long-term ground model by [`outlet_transfer_function`](@ref). Two trained networks are available
-  through the [`DeepANN`](@ref) / [`PublishedANN`](@ref) model tag: the wider-range
-  [`DeepANN`](@ref) (Pasquier & Marcotte, 2020) is the **default**; the original 2018 network of
-  Pasquier, Zarrella & Labib remains available as an explicit, citable [`PublishedANN`](@ref)
-  choice.
-- **g-function compression helper** — [`pchip_interpolation`](@ref) for reconstructing an expensive
-  signal from a node subset with shape-preserving PCHIP interpolation (the same kind of compression
-  `ground_response` applies internally via `interp`).
+- **Outlet g-function** — [`outlet_gfunction`](@ref) joins a short-term model to
+  any long-term ground model, from minutes to decades: a short-term ANN of
+  `GroundHeatExchangerANN.jl` ([`DeepANN`](@ref), the default, or [`PublishedANN`](@ref)), or,
+  after `using GroundHeatExchangerTRCM`, the TRCM.
+- **g-function interpolation** — the `interp` keyword of the superposition functions, and
+  [`pchip_interpolation`](@ref) for reconstructing an expensive signal from a node subset with
+  shape-preserving PCHIP interpolation.
 - **Utilities** — a synthetic annual [`ground_load_profile`](@ref) and a [`GHE`](@ref) parameter set
   for the examples.
 
 ## Installation
 
 `GroundHeatExchanger.jl` is registered in the General registry, along with its dependencies
-`BoreholeResistance.jl` and `GroundResponse.jl`, so they all resolve automatically:
+`BoreholeResistance.jl`, `GroundResponse.jl` and `GroundHeatExchangerANN.jl`, so they all resolve
+automatically:
 
 ```julia
 using Pkg
@@ -80,7 +89,7 @@ Rb = resistance_ULoop_effective(V, H, s, rb, ro, ri, ks, kg, kp, kf, cf, ρf, μ
 model = FLSModel(H, D, ks, Cs)
 Q     = ground_load_profile(t ./ 3600)      # [W], sinusoidal annual profile
 
-# Full simulation — g-function computed and PCHIP-compressed automatically
+# Full simulation — g-function computed and PCHIP-interpolated automatically
 Tf   = fluid_temperature(t, Q ./ H, model, rb, T0, Rb)
 Tout = outlet_temperature(Tf, Q, V, Cf)
 Tin  = inlet_temperature(Tf, Q, V, Cf)
@@ -90,10 +99,12 @@ Tin  = inlet_temperature(Tf, Q, V, Cf)
 
 - **[Tutorial](@ref)** — a complete one-year hourly simulation, built up step by step.
 - **Modeling theory** — the equations behind the pipeline:
-  - [Simulation pipeline](@ref) — how the three packages fit together and the master equation.
+  - [Simulation pipeline](@ref) — how the packages fit together and the master equation.
+  - [Spatial superposition](@ref) — the borefield g-function under BC-I to BC-IV.
   - [Temporal superposition](@ref) — the FFT convolution, stationary and non-stationary.
-  - [Fluid temperature](@ref) — mean, outlet and inlet temperatures.
-  - [g-function compression](@ref) — the PCHIP node-subset reconstruction.
+  - [Fluid temperature](@ref) — mean, outlet and inlet temperatures, and the outlet
+    g-function.
+  - [g-function interpolation](@ref) — the PCHIP node-subset reconstruction.
 - **[Utilities](@ref)** — the load profile, head-loss and parameter helpers.
 - **[API reference](@ref)** — the complete docstring reference for every symbol defined here.
 - **[References](@ref)** — the bibliography underpinning the methods.
@@ -122,14 +133,14 @@ Tin  = inlet_temperature(Tf, Q, V, Cf)
 
 ## Re-exported APIs
 
-`GroundHeatExchanger.jl` re-exports every public symbol of its two upstream packages. Their full
+`GroundHeatExchanger.jl` re-exports every public symbol of its three upstream packages. Their full
 documentation lives in their own sites:
 
 | From | Re-exported symbols | Documentation |
 |---|---|---|
 | **BoreholeResistance.jl** | `fluid_property`, `Reynolds`, `Prandtl`, `Nusselt`, `resistance_*` | [docs](https://GHE-jl.github.io/BoreholeResistance.jl) |
-| **GroundResponse.jl** | `ILSModel` … `MFLSModel`, `ils` … `mfls`, `ground_response`, `bc_I`, `bc_II`, `bc_III`, `borefield*` | [docs](https://GHE-jl.github.io/GroundResponse.jl) |
+| **GroundResponse.jl** | `AbstractGroundModel`, `ILSModel` … `MFLSModel`, `gmatrix`, `ils` … `mfls`, `borefield*` | [docs](https://GHE-jl.github.io/GroundResponse.jl) |
+| **GroundHeatExchangerANN.jl** | `AbstractANN`, `PublishedANN`, `DeepANN`, `ann`, `ann_nodes` | [docs](https://GHE-jl.github.io/GroundHeatExchangerANN.jl) |
 
-The pages here document only the symbols **defined in** `GroundHeatExchanger.jl`. The g-function
-interface `ground_response` is re-exported from `GroundResponse.jl` (its PCHIP compression is
-toggled by the `interp` keyword) and documented in that package's site.
+The pages here document the symbols **defined in** `GroundHeatExchanger.jl`, and repeat the
+docstrings of the few re-exported symbols they cite (see [API reference](@ref)).

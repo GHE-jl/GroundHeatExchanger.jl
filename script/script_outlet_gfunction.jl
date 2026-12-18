@@ -1,11 +1,11 @@
-# Borehole-outlet (T_out / source-side entering water) transfer function: the short-term ANN
+# Borehole-outlet (T_out / source-side entering water) g-function: the short-term ANN
 # response (PublishedANN or DeepANN) joined to a long-term ground model (FLS) through the
 # effective borehole resistance Rb*.
 # The script reproduces two figures of the 2018 paper with PublishedANN, then compares both
 # short-term ANNs on a multi-borehole field:
-#   Figure 1 → Fig. 2a: five short-term transfer functions (Table 1 cases) vs t/tₛ
+#   Figure 1 → Fig. 2a: five short-term g-functions (Table 1 cases) vs t/tₛ
 #   Figure 2 → Fig. 3 : short-term joined to long-term for a single borehole (outlet + inlet)
-#   Figure 3          : borefield outlet transfer function — PublishedANN vs DeepANN, same input
+#   Figure 3          : borefield outlet g-function — PublishedANN vs DeepANN, same input
 # Reference
 #   Pasquier, P., Zarrella, A., & Labib, R. (2018). Application of artificial neural networks
 #   to near-instant construction of short-term g-functions. Applied Thermal Engineering, 143,
@@ -23,7 +23,7 @@ using BoreholeResistance
 # Pipe and fluid properties shared by every case (Table 1 footnote)
 kp = 0.4; Cp = 1.9e6; Cf = 4.2e6; ri = 0.017; ro = 0.022
 
-# Figure 1 — Fig. 2a: short-term transfer functions for the five Table 1 cases
+# Figure 1 — Fig. 2a: short-term g-functions for the five Table 1 cases
 #            ks    Cs     kg    Cg     rb     H      V̇ (L/min)  s
 cases = [
     (0.75, 1.8e6, 0.75, 1.8e6, 0.06, 125.0, 21.0, 0.064),   # Case 1
@@ -38,11 +38,11 @@ tf = 7 * 24 * 3600.0
 
 fig1 = Figure()
 ax1 = Axis(fig1[1, 1];
-    title  = "Fig. 2a — short-term transfer functions (Table 1)",
+    title  = "Fig. 2a — short-term g-functions (Table 1)",
     xlabel = "t / tₛ  (-)", ylabel = "g  (-)", xscale = log10)
 for (i, (ks, Cs, kg, Cg, rb, H, Vlpm, s)) in enumerate(cases)
     local V̇ = Vlpm / 1000 / 60
-    local t, g = short_term_response(PublishedANN(), collect(dt:dt:tf), rb, ri, ro, H, s, V̇, ks, Cs,
+    local t, g = ann(PublishedANN(), collect(dt:dt:tf), rb, ri, ro, H, s, V̇, ks, Cs,
         kg, Cg, kp, Cp, Cf)
     local ts_char = H^2 / (9 * ks / Cs)
     lines!(ax1, t ./ ts_char, g; label = "Case $i", linewidth = 1.3)
@@ -74,17 +74,17 @@ m = FLSModel(H, D, ks, Cs)
 t = 10 .^ range(log10(60), log10(50 * 365 * 24 * 3600); length = 400)
 xy = borefield(:rectangle, 4, 3, 5.0)
 
-# Combined outlet transfer function, and its short-/long-term components for context.
+# Combined outlet g-function, and its short-/long-term components for context.
 # `interp = true` is the documented correctness requirement for the borefield temporal solver
 # (bc_II) on a non-uniform, log-spaced `t`.
 nb = size(xy, 1)
-g_out = outlet_transfer_function(t, ks, Cs, kg, Cg, kp, Cp, Cf, ri, ro, rb, H, V̇, s, Rbₑ, m;
+g_out = outlet_gfunction(t, ks, Cs, kg, Cg, kp, Cp, Cf, ri, ro, rb, H, V̇, s, Rbₑ, m;
     xy = xy, interp = true, model = PublishedANN())
-t_st, g_st = short_term_response(PublishedANN(), collect(dt:dt:tf), rb, ri, ro, H, s, V̇, ks, Cs,
+t_st, g_st = ann(PublishedANN(), collect(dt:dt:tf), rb, ri, ro, H, s, V̇, ks, Cs,
     kg, Cg, kp, Cp, Cf)
 # Raw long-term branch (no splice/shift), on the same per-borehole basis as the combined curve:
 # the field ground response is normalised to 1 W/m on every borehole.
-g_lt = (ground_response(t, rb, xy, m; interp = true) .+ Rbₑ) .* (V̇ * Cf / H)
+g_lt = (gfunction(t, rb, xy, m; interp = true) .+ Rbₑ) .* (V̇ * Cf / H)
 
 tc = 7 * 24 * 3600.0
 
@@ -103,7 +103,7 @@ vlines!(ax2, tc / (3600*24*365*50); color = :gray, linestyle = :dot)
 axislegend(ax2; position = :lt)
 display(fig2)
 
-# Figure 3 — Borefield outlet transfer function: PublishedANN vs DeepANN, same physical input
+# Figure 3 — Borefield outlet g-function: PublishedANN vs DeepANN, same physical input
 # Same TRT case and 4×3 borefield as Figure 2, evaluated with both short-term ANNs (pipe
 # properties left at the PublishedANN's fixed values, which also lie within DeepANN's wider
 # ranges). Each ANN only covers its own short-term horizon (7 days for PublishedANN, 21 days for
@@ -111,14 +111,14 @@ display(fig2)
 # diverge between the two contact times rather than match exactly.
 tc_deep = 21 * 24 * 3600.0
 
-g_out_published = outlet_transfer_function(t, ks, Cs, kg, Cg, kp, Cp, Cf, ri, ro, rb, H, V̇, s, Rbₑ, m;
+g_out_published = outlet_gfunction(t, ks, Cs, kg, Cg, kp, Cp, Cf, ri, ro, rb, H, V̇, s, Rbₑ, m;
     xy = xy, interp = true, model = PublishedANN())
-g_out_deep = outlet_transfer_function(t, ks, Cs, kg, Cg, kp, Cp, Cf, ri, ro, rb, H, V̇, s, Rbₑ, m;
+g_out_deep = outlet_gfunction(t, ks, Cs, kg, Cg, kp, Cp, Cf, ri, ro, rb, H, V̇, s, Rbₑ, m;
     xy = xy, interp = true, model = DeepANN())
 
 fig3 = Figure()
 ax3 = Axis(fig3[1, 1];
-    title  = "Borefield outlet transfer function — PublishedANN vs DeepANN (4×3 borefield)",
+    title  = "Borefield outlet g-function — PublishedANN vs DeepANN (4×3 borefield)",
     xlabel = "t (y)", ylabel = "g  (-)", xscale = log10)
 lines!(ax3, t / (3600*24*365*50), g_out_published; label = "PublishedANN", color = :blue,
     linewidth = 2)
